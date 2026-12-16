@@ -1010,6 +1010,13 @@ func (g *Group) Equals(ng *Group) bool {
 		if gr.String() != ng.rules[i].String() {
 			return false
 		}
+		// AlertingRule.String omits the external labels and URL used by templates.
+		if ar, ok := gr.(*AlertingRule); ok {
+			nar, ok := ng.rules[i].(*AlertingRule)
+			if !ok || ar.externalURL != nar.externalURL || !maps.Equal(ar.externalLabels, nar.externalLabels) {
+				return false
+			}
+		}
 	}
 
 	return true

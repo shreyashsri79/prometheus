@@ -1025,6 +1025,58 @@ func TestUpdate(t *testing.T) {
 	reloadAndValidate(rgs, t, tmpFile, ruleManager, ogs)
 }
 
+func TestUpdateAlertingRuleExternalLabelsAndURL(t *testing.T) {
+	const config = `
+groups:
+  - name: test
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        annotations:
+          cluster: '{{ $externalLabels.cluster }}'
+          url: '{{ $externalURL }}'
+`
+	file := filepath.Join(t.TempDir(), "rules.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(config), 0o600))
+
+	for _, tc := range []struct {
+		name, cluster, url string
+	}{
+		{"external labels", "west", "https://prom.example.com"},
+		{"external URL", "east", "https://new.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewManager(&ManagerOptions{})
+			m.start()
+			defer m.Stop()
+
+			query := func(context.Context, string, time.Time) (promql.Vector, error) {
+				return promql.Vector{{Metric: labels.FromStrings("instance", "localhost:9090")}}, nil
+			}
+			noop := func(context.Context, *Group, time.Time) {}
+			start := time.Now()
+			updateAndEval := func(cluster, url string, ts time.Time) *Group {
+				t.Helper()
+				require.NoError(t, m.Update(time.Minute, []string{file}, labels.FromStrings("cluster", cluster), url, noop))
+				g := m.RuleGroups()[0]
+				rule := g.AlertingRules()[0]
+				_, err := rule.Eval(t.Context(), 0, ts, query, nil, 0)
+				require.NoError(t, err)
+				alerts := rule.ActiveAlerts()
+				require.Len(t, alerts, 1)
+				require.Equal(t, cluster, alerts[0].Annotations.Get("cluster"))
+				require.Equal(t, url, alerts[0].Annotations.Get("url"))
+				require.Equal(t, start, alerts[0].ActiveAt)
+				return g
+			}
+
+			old := updateAndEval("east", "https://prom.example.com", start)
+			updated := updateAndEval(tc.cluster, tc.url, start.Add(time.Minute))
+			require.NotSame(t, old, updated)
+		})
+	}
+}
+
 // ruleGroupsTest for running tests over rules.
 type ruleGroupsTest struct {
 	Groups []ruleGroupTest `yaml:"groups"`
