@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -55,6 +56,17 @@ func TestIngestScrapesPartialBatch(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(scrapes), total)
 	require.Equal(t, int64(scrapes*timeDelta), db.Head().MaxTime())
+}
+
+func TestReadPrometheusLabelsReturnsReadError(t *testing.T) {
+	t.Parallel()
+
+	input := io.MultiReader(
+		strings.NewReader(`{"__name__":"up","job":"prometheus"}`+"\n"),
+		iotest.ErrReader(io.ErrUnexpectedEOF),
+	)
+	_, err := readPrometheusLabels(input, 2)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 }
 
 func TestGenerateBucket(t *testing.T) {
