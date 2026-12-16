@@ -327,6 +327,9 @@ func readPrometheusLabels(r io.Reader, n int) ([]labels.Labels, error) {
 		hashes[h] = struct{}{}
 		i++
 	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
 	return mets, nil
 }
 
