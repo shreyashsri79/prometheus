@@ -926,11 +926,16 @@ func (s *targetScraper) readResponse(_ context.Context, resp *http.Response, w i
 		reader = zstdr
 	}
 
-	n, err := io.Copy(w, io.LimitReader(reader, s.bodySizeLimit))
+	// Read one extra byte to distinguish an exact fit from an oversized body.
+	readLimit := s.bodySizeLimit
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	n, err := io.Copy(w, io.LimitReader(reader, readLimit))
 	if err != nil {
 		return "", err
 	}
-	if n >= s.bodySizeLimit {
+	if n > s.bodySizeLimit {
 		s.metrics.targetScrapeExceededBodySizeLimit.Inc()
 		return "", errBodySizeLimit
 	}

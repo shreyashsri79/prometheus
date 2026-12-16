@@ -7368,8 +7368,8 @@ func TestTargetScrapeScrapeNotFound(t *testing.T) {
 
 func TestTargetScraperBodySizeLimit(t *testing.T) {
 	const (
-		bodySizeLimit = 15
-		responseBody  = "metric_a 1\nmetric_b 2\n"
+		responseBody = "metric_a 1\nmetric_b 2\n"
+		bodySize     = int64(len(responseBody))
 	)
 
 	for _, encoding := range []string{"identity", "gzip", "zstd"} {
@@ -7405,28 +7405,41 @@ func TestTargetScraperBodySizeLimit(t *testing.T) {
 					),
 					scrapeConfig: &config.ScrapeConfig{},
 				},
-				client:        http.DefaultClient,
-				bodySizeLimit: bodySizeLimit,
-				acceptHeader:  acceptHeader(config.DefaultGlobalConfig.ScrapeProtocols, model.UnderscoreEscaping),
-				metrics:       newTestScrapeMetrics(t),
-				enableZstd:    true,
-				logger:        promslog.NewNopLogger(),
+				client:               http.DefaultClient,
+				acceptHeader:         acceptHeader(config.DefaultGlobalConfig.ScrapeProtocols, model.UnderscoreEscaping),
+				acceptEncodingHeader: encoding,
+				enableZstd:           true,
+				logger:               promslog.NewNopLogger(),
 			}
-			var buf bytes.Buffer
-
-			resp, err := ts.scrape(context.Background())
-			require.NoError(t, err)
-			_, err = ts.readResponse(context.Background(), resp, &buf)
-			require.ErrorIs(t, err, errBodySizeLimit)
-			require.Equal(t, bodySizeLimit, buf.Len())
-
-			buf.Reset()
-			ts.bodySizeLimit = 0
-			resp, err = ts.scrape(context.Background())
-			require.NoError(t, err)
-			_, err = ts.readResponse(context.Background(), resp, &buf)
-			require.NoError(t, err)
-			require.Equal(t, responseBody, buf.String())
+			for _, tc := range []struct {
+				name     string
+				limit    int64
+				exceeded bool
+			}{
+				{name: "one byte under limit", limit: bodySize + 1},
+				{name: "at limit", limit: bodySize},
+				{name: "one byte over limit", limit: bodySize - 1, exceeded: true},
+				{name: "no limit", limit: 0},
+				{name: "max limit", limit: math.MaxInt64},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ts.bodySizeLimit = tc.limit
+					ts.metrics = newTestScrapeMetrics(t)
+					var buf bytes.Buffer
+					resp, err := ts.scrape(context.Background())
+					require.NoError(t, err)
+					_, err = ts.readResponse(context.Background(), resp, &buf)
+					exceeded := prom_testutil.ToFloat64(ts.metrics.targetScrapeExceededBodySizeLimit)
+					if tc.exceeded {
+						require.ErrorIs(t, err, errBodySizeLimit)
+						require.Equal(t, 1.0, exceeded)
+					} else {
+						require.NoError(t, err)
+						require.Equal(t, 0.0, exceeded)
+					}
+					require.Equal(t, responseBody, buf.String())
+				})
+			}
 		})
 	}
 }
