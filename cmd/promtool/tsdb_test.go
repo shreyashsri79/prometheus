@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -39,6 +40,17 @@ import (
 	"github.com/prometheus/prometheus/tsdb/chunkenc"
 	"github.com/prometheus/prometheus/util/annotations"
 )
+
+func TestReadPrometheusLabelsReturnsReadError(t *testing.T) {
+	t.Parallel()
+
+	input := io.MultiReader(
+		strings.NewReader(`{"__name__":"up","job":"prometheus"}`+"\n"),
+		iotest.ErrReader(io.ErrUnexpectedEOF),
+	)
+	_, err := readPrometheusLabels(input, 2)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+}
 
 func TestGenerateBucket(t *testing.T) {
 	t.Parallel()
