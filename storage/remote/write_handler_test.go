@@ -987,6 +987,7 @@ func TestRemoteWriteHandler_V2Message_NoDuplicateTypeAndUnitLabels(t *testing.T)
 		desc           string
 		labelsToSend   labels.Labels
 		metadataToSend writev2.Metadata
+		metadataUnit   string
 		expectedLabels labels.Labels
 	}{
 		{
@@ -995,6 +996,7 @@ func TestRemoteWriteHandler_V2Message_NoDuplicateTypeAndUnitLabels(t *testing.T)
 			metadataToSend: writev2.Metadata{
 				Type: writev2.Metadata_METRIC_TYPE_COUNTER,
 			},
+			metadataUnit:   "seconds",
 			expectedLabels: labels.FromStrings("__name__", "node_cpu_seconds_total", "__type__", "counter", "__unit__", "seconds", "cpu", "0", "mode", "idle"),
 		},
 		{
@@ -1011,6 +1013,7 @@ func TestRemoteWriteHandler_V2Message_NoDuplicateTypeAndUnitLabels(t *testing.T)
 			metadataToSend: writev2.Metadata{
 				Type: writev2.Metadata_METRIC_TYPE_GAUGE,
 			},
+			metadataUnit:   "bytes",
 			expectedLabels: labels.FromStrings("__name__", "test_metric", "__type__", "gauge", "__unit__", "bytes", "job", "test"),
 		},
 		{
@@ -1019,24 +1022,34 @@ func TestRemoteWriteHandler_V2Message_NoDuplicateTypeAndUnitLabels(t *testing.T)
 			metadataToSend: writev2.Metadata{
 				Type: writev2.Metadata_METRIC_TYPE_GAUGE,
 			},
+			metadataUnit:   "seconds",
 			expectedLabels: labels.FromStrings("__name__", "test_metric", "__type__", "gauge", "__unit__", "seconds", "job", "test"),
+		},
+		{
+			desc:           "Metadata with only a unit preserves __type__",
+			labelsToSend:   labels.FromStrings("__name__", "test_metric", "__type__", "counter"),
+			metadataUnit:   "bytes",
+			expectedLabels: labels.FromStrings("__name__", "test_metric", "__type__", "counter", "__unit__", "bytes"),
+		},
+		{
+			desc:         "Metadata with only a type preserves __unit__",
+			labelsToSend: labels.FromStrings("__name__", "test_metric", "__unit__", "seconds"),
+			metadataToSend: writev2.Metadata{
+				Type: writev2.Metadata_METRIC_TYPE_GAUGE,
+			},
+			expectedLabels: labels.FromStrings("__name__", "test_metric", "__type__", "gauge", "__unit__", "seconds"),
 		},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			symbolTable := writev2.NewSymbolTable()
 			labelRefs := symbolTable.SymbolizeLabels(tc.labelsToSend, nil)
 
-			var unitRef uint32
-			if unit := tc.labelsToSend.Get("__unit__"); unit != "" {
-				unitRef = symbolTable.Symbolize(unit)
-			}
-
 			ts := []writev2.TimeSeries{
 				{
 					LabelsRefs: labelRefs,
 					Metadata: writev2.Metadata{
 						Type:    tc.metadataToSend.Type,
-						UnitRef: unitRef,
+						UnitRef: symbolTable.Symbolize(tc.metadataUnit),
 					},
 					Samples: []writev2.Sample{{Value: 42.0, Timestamp: 1000}},
 				},

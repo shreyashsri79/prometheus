@@ -627,14 +627,12 @@ func (h *writeHandler) appendV2(app *timeLimitExemplarAppenderV2, req *writev2.R
 		}
 		if h.enableTypeAndUnitLabels && (m.Type != model.MetricTypeUnknown || m.Unit != "") {
 			slb := labels.NewScratchBuilder(ls.Len() + 2) // +2 for __type__ and __unit__
+			meta := schema.Metadata{Type: m.Type, Unit: m.Unit}
+			filtered := meta.NewIgnoreOverriddenMetadataLabelScratchBuilder(&slb)
 			ls.Range(func(l labels.Label) {
-				// Skip __type__ and __unit__ labels if they exist in the incoming labels.
-				// They will be added from metadata to avoid duplicates.
-				if l.Name != model.MetricTypeLabel && l.Name != model.MetricUnitLabel {
-					slb.Add(l.Name, l.Value)
-				}
+				filtered.Add(l.Name, l.Value)
 			})
-			schema.Metadata{Type: m.Type, Unit: m.Unit}.AddToLabels(&slb)
+			meta.AddToLabels(&slb)
 			slb.Sort()
 			ls = slb.Labels()
 		}
