@@ -467,11 +467,11 @@ func (h *writeHandler) write(ctx context.Context, req *prompb.WriteRequest) (err
 		// potentially written. Perhaps unify with fixed writeV2 implementation a bit.
 		if !ls.Has(labels.MetricName) || !ls.IsValid(model.UTF8Validation) {
 			h.logger.Warn("Invalid metric names or labels", "got", ls.String())
-			samplesWithInvalidLabels++
+			samplesWithInvalidLabels += len(ts.Samples) + len(ts.Histograms)
 			continue
 		} else if duplicateLabel, hasDuplicate := ls.HasDuplicateLabelNames(); hasDuplicate {
 			h.logger.Warn("Invalid labels for series.", "labels", ls.String(), "duplicated_label", duplicateLabel)
-			samplesWithInvalidLabels++
+			samplesWithInvalidLabels += len(ts.Samples) + len(ts.Histograms)
 			continue
 		}
 

@@ -1273,6 +1273,38 @@ func TestCommitErr_V1Message(t *testing.T) {
 	require.Equal(t, "commit error\n", string(body))
 }
 
+func TestRemoteWriteV1SamplesWithInvalidLabelsMetric(t *testing.T) {
+	for name, lbls := range map[string][]prompb.Label{
+		"missing metric name": {{Name: "job", Value: "api"}},
+		"duplicate label names": {
+			{Name: labels.MetricName, Value: "up"},
+			{Name: "job", Value: "api"},
+			{Name: "job", Value: "db"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload, _, _, err := buildWriteRequest([]prompb.TimeSeries{{
+				Labels:  lbls,
+				Samples: []prompb.Sample{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 0}, {Timestamp: 3, Value: 1}},
+			}}, nil, nil, nil, "snappy")
+			require.NoError(t, err)
+
+			reg := prometheus.NewRegistry()
+			handler := NewWriteHandler(promslog.NewNopLogger(), reg, &mockAppendable{}, remoteapi.MessageTypes{remoteapi.WriteV1MessageType}, false, false)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(payload)))
+			require.Equal(t, http.StatusNoContent, recorder.Code)
+
+			const expectedMetric = `
+# HELP prometheus_api_remote_write_invalid_labels_samples_total The total number of received remote write samples and histogram samples which were rejected due to invalid labels.
+# TYPE prometheus_api_remote_write_invalid_labels_samples_total counter
+prometheus_api_remote_write_invalid_labels_samples_total 3
+`
+			require.NoError(t, prom_testutil.GatherAndCompare(reg, strings.NewReader(expectedMetric), "prometheus_api_remote_write_invalid_labels_samples_total"))
+		})
+	}
+}
+
 func TestRemoteWriteV1SamplesAppendedWithoutMetadataMetric(t *testing.T) {
 	payload, _, _, err := buildWriteRequest(writeRequestFixture.Timeseries, nil, nil, nil, "snappy")
 	require.NoError(t, err)
