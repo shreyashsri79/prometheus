@@ -1774,6 +1774,19 @@ action: replace
 	}
 }
 
+func TestConfig_NullSourceLabel(t *testing.T) {
+	var cfg Config
+	err := yaml.UnmarshalStrict([]byte(`
+source_labels: [null]
+target_label: instance
+`), &cfg)
+	require.NoError(t, err)
+	require.Equal(t, model.LabelNames{""}, cfg.SourceLabels)
+
+	err = cfg.Validate(model.UTF8Validation)
+	require.ErrorContains(t, err, "'source_labels' cannot contain an empty label name", "source_labels[0] = %q", cfg.SourceLabels[0])
+}
+
 func TestConfig_UnmarshalNullRegex(t *testing.T) {
 	original := DefaultRelabelConfig
 	DefaultRelabelConfig.Regex = MustNewRegexp("(.*)")

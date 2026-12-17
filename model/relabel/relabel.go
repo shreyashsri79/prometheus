@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -125,6 +126,10 @@ func (c *Config) UnmarshalYAML(unmarshal func(any) error) error {
 func (c *Config) Validate(nameValidationScheme model.ValidationScheme) error {
 	if c.Action == "" {
 		return errors.New("relabel action cannot be empty")
+	}
+	// YAML null entries bypass LabelName.UnmarshalYAML.
+	if slices.Contains(c.SourceLabels, "") {
+		return errors.New("'source_labels' cannot contain an empty label name")
 	}
 	if c.Modulus == 0 && c.Action == HashMod {
 		return errors.New("relabel configuration for hashmod requires non-zero modulus")
