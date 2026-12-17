@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/require"
@@ -422,6 +423,38 @@ func TestFileUpdate(t *testing.T) {
 	ref := runner.lastReceive()
 	runner.copyFileTo("fixtures/valid2.yml", "valid.yml")
 	runner.requireUpdate(ref, valid2Tg(sdFile))
+}
+
+func TestRefreshKeepsTimestampWhenTargetGroupRemoved(t *testing.T) {
+	t.Parallel()
+
+	runner := newTestRunner(t)
+	sdFile := runner.copyFile("fixtures/valid.yml")
+	conf := &SDConfig{Files: []string{sdFile}}
+	reg := prometheus.NewRegistry()
+	metrics := conf.NewDiscovererMetrics(reg, discovery.NewRefreshMetrics(reg))
+	d, err := NewDiscovery(conf, nil, metrics)
+	require.NoError(t, err)
+
+	// Buffer file events so we can run each refresh synchronously.
+	d.watcher, err = fsnotify.NewBufferedWatcher(16)
+	require.NoError(t, err)
+	defer d.stop()
+
+	ch := make(chan []*targetgroup.Group, 2)
+	d.refresh(t.Context(), ch)
+	require.Len(t, ch, 1)
+	require.Equal(t, validTg(sdFile), <-ch)
+
+	runner.writeString(sdFile, `- targets: ["localhost:9090"]`)
+	d.refresh(t.Context(), ch)
+	require.Len(t, ch, 2)
+	require.Len(t, <-ch, 1)
+	require.Equal(t, []*targetgroup.Group{{Source: fileSource(sdFile, 1)}}, <-ch)
+
+	d.lock.RLock()
+	defer d.lock.RUnlock()
+	require.Contains(t, d.timestamps, sdFile)
 }
 
 func TestInvalidFileUpdate(t *testing.T) {
