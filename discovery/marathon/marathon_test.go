@@ -392,8 +392,11 @@ func marathonTestAppListWithPorts(labels map[string]string, runningTasks int) *a
 		}
 		container = container{Docker: docker}
 		a         = app{
-			ID:           "test-service",
-			Tasks:        []task{t},
+			ID: "test-service",
+			Tasks: []task{
+				t,
+				{ID: "test-task-2", Host: "mesos-slave2", Ports: []uint32{31001, 32001}},
+			},
 			RunningTasks: runningTasks,
 			Labels:       labels,
 			Container:    container,
@@ -407,7 +410,7 @@ func marathonTestAppListWithPorts(labels map[string]string, runningTasks int) *a
 func TestMarathonSDSendGroupWithPorts(t *testing.T) {
 	t.Parallel()
 	client := func(context.Context, *http.Client, string) (*appList, error) {
-		return marathonTestAppListWithPorts(marathonValidLabel, 1), nil
+		return marathonTestAppListWithPorts(marathonValidLabel, 2), nil
 	}
 	tgs, err := testUpdateServices(client)
 	require.NoError(t, err)
@@ -415,7 +418,7 @@ func TestMarathonSDSendGroupWithPorts(t *testing.T) {
 
 	tg := tgs[0]
 	require.Equal(t, "test-service", tg.Source, "Wrong target group name.")
-	require.Len(t, tg.Targets, 2, "Wrong number of targets.")
+	require.Len(t, tg.Targets, 4, "Wrong number of targets.")
 
 	tgt := tg.Targets[0]
 	require.Equal(t, "mesos-slave1:31000", string(tgt[model.AddressLabel]), "Wrong target address.")
@@ -426,6 +429,9 @@ func TestMarathonSDSendGroupWithPorts(t *testing.T) {
 	require.Equal(t, "mesos-slave1:32000", string(tgt[model.AddressLabel]), "Wrong target address.")
 	require.Empty(t, string(tgt[model.LabelName(portMappingLabelPrefix+"prometheus")]), "Wrong portMappings label from the second port.")
 	require.Empty(t, string(tgt[model.LabelName(portDefinitionLabelPrefix+"prometheus")]), "Wrong portDefinitions label from the second port.")
+
+	require.Equal(t, "mesos-slave2:31001", string(tg.Targets[2][model.AddressLabel]))
+	require.Equal(t, "mesos-slave2:32001", string(tg.Targets[3][model.AddressLabel]))
 }
 
 func marathonTestAppListWithContainerPortMappings(labels map[string]string, runningTasks int) *appList {
