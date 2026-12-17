@@ -210,6 +210,32 @@ func createMultiRuleTestFiles(path string) error {
 	return os.WriteFile(path, []byte(recordingRules), 0o777)
 }
 
+// TestBackfillNativeHistograms verifies that backfilling fails when a rule returns native histograms.
+func TestBackfillNativeHistograms(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	ctx := context.Background()
+
+	start := time.Date(2009, time.November, 10, 6, 34, 0, 0, time.UTC)
+	samples := model.Matrix{{
+		Metric: model.Metric{"job": "api"},
+		Histograms: []model.SampleHistogramPair{{
+			Timestamp: model.TimeFromUnixNano(start.Add(-9 * time.Hour).UnixNano()),
+			Histogram: &model.SampleHistogram{Count: 1, Sum: 2},
+		}},
+	}}
+	ruleImporter, err := newTestRuleImporter(ctx, start, tmpDir, samples, defaultBlockDuration)
+	require.NoError(t, err)
+
+	path := filepath.Join(tmpDir, "test.file")
+	require.NoError(t, createSingleRuleTestFiles(path))
+	require.Empty(t, ruleImporter.loadGroups(ctx, []string{path}))
+
+	errs := ruleImporter.importAll(ctx)
+	require.Len(t, errs, 1)
+	require.EqualError(t, errs[0], `rule "rule1" returned native histogram samples, which cannot be backfilled`)
+}
+
 // TestBackfillLabels confirms that the labels in the rule file override the labels from the metrics
 // received from Prometheus Query API, including the __name__ label.
 func TestBackfillLabels(t *testing.T) {

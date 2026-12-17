@@ -157,6 +157,10 @@ func (importer *ruleImporter) importRule(ctx context.Context, ruleExpr, ruleName
 			matrix = val.(model.Matrix)
 
 			for _, sample := range matrix {
+				if len(sample.Histograms) > 0 {
+					return fmt.Errorf("rule %q returned native histogram samples, which cannot be backfilled", ruleName)
+				}
+
 				lb := labels.NewBuilder(labels.Labels{})
 
 				for name, value := range sample.Metric {
