@@ -162,6 +162,18 @@ func TestDNS(t *testing.T) {
 			},
 		},
 		{
+			name: "SRV record indicating service unavailable",
+			config: SDConfig{
+				Names:           []string{"_mysql._tcp.db.example.com."},
+				Type:            "SRV",
+				RefreshInterval: model.Duration(time.Minute),
+			},
+			lookup: func(string, uint16, *slog.Logger) (*dns.Msg, error) {
+				return &dns.Msg{Answer: []dns.RR{&dns.SRV{Target: "."}}}, nil
+			},
+			expected: []*targetgroup.Group{{Source: "_mysql._tcp.db.example.com."}},
+		},
+		{
 			name: "SRV record query with unsupported resource records",
 			config: SDConfig{
 				Names:           []string{"_mysql._tcp.db.example.com."},
@@ -233,6 +245,19 @@ func TestDNS(t *testing.T) {
 					Source: "myprinter.local.",
 				},
 			},
+		},
+		{
+			name: "Null MX record",
+			config: SDConfig{
+				Names:           []string{"example.com."},
+				Type:            "MX",
+				Port:            25,
+				RefreshInterval: model.Duration(time.Minute),
+			},
+			lookup: func(string, uint16, *slog.Logger) (*dns.Msg, error) {
+				return &dns.Msg{Answer: []dns.RR{&dns.MX{Mx: "."}}}, nil
+			},
+			expected: []*targetgroup.Group{{Source: "example.com."}},
 		},
 		{
 			name: "MX record query",

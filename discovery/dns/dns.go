@@ -210,6 +210,10 @@ func (d *Discovery) refreshOne(ctx context.Context, name string, ch chan<- *targ
 
 		switch addr := record.(type) {
 		case *dns.SRV:
+			// A target of "." indicates that the service is unavailable (RFC 2782).
+			if addr.Target == "." {
+				continue
+			}
 			dnsSrvRecordTarget = model.LabelValue(addr.Target)
 			dnsSrvRecordPort = model.LabelValue(strconv.Itoa(int(addr.Port)))
 
@@ -218,6 +222,10 @@ func (d *Discovery) refreshOne(ctx context.Context, name string, ch chan<- *targ
 
 			target = hostPort(addr.Target, int(addr.Port))
 		case *dns.MX:
+			// A null MX indicates that the domain accepts no mail (RFC 7505).
+			if addr.Mx == "." {
+				continue
+			}
 			dnsMxRecordTarget = model.LabelValue(addr.Mx)
 
 			// Remove the final dot from rooted DNS names to make them look more usual.
