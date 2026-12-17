@@ -362,6 +362,14 @@ func (d *Discovery) Run(ctx context.Context, ch chan<- []*targetgroup.Group) {
 	}
 }
 
+func nextWaitIndex(previous, current uint64) uint64 {
+	// Consul requires resetting the wait index if it goes backwards, e.g. after a snapshot restore.
+	if current < previous {
+		return 0
+	}
+	return current
+}
+
 // Watch the catalog for new services we would like to watch. This is called only
 // when we don't know yet the names of the services and need to ask Consul the
 // entire list of services.
@@ -398,7 +406,7 @@ func (d *Discovery) watchServices(ctx context.Context, ch chan<- []*targetgroup.
 	if meta.LastIndex == *lastIndex {
 		return
 	}
-	*lastIndex = meta.LastIndex
+	*lastIndex = nextWaitIndex(*lastIndex, meta.LastIndex)
 
 	// Check for new services.
 	for name := range srvs {
@@ -530,7 +538,7 @@ func (srv *consulService) watch(ctx context.Context, ch chan<- []*targetgroup.Gr
 	if meta.LastIndex == *lastIndex {
 		return
 	}
-	*lastIndex = meta.LastIndex
+	*lastIndex = nextWaitIndex(*lastIndex, meta.LastIndex)
 
 	tgroup := targetgroup.Group{
 		Source:  srv.name,

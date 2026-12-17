@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,6 +354,54 @@ func TestOneService(t *testing.T) {
 	go d.Run(ctx, ch)
 	checkOneTarget(t, <-ch)
 	cancel()
+}
+
+func TestServiceWatchIndexRollback(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		index := r.URL.Query().Get("index")
+		switch calls.Add(1) {
+		case 1:
+			w.Header().Set("X-Consul-Index", "100")
+			w.Write([]byte(ServiceTestAnswer))
+			return
+		case 2:
+			if index != "100" {
+				t.Errorf("Second request index = %q, want 100", index)
+			}
+		case 3:
+			if index != "" && index != "0" {
+				t.Errorf("Third request index = %q, want absent or 0", index)
+			}
+		}
+		w.Header().Set("X-Consul-Index", "50")
+		w.Write([]byte(strings.ReplaceAll(ServiceTestAnswer, "node1", "node2")))
+	}))
+	t.Cleanup(stub.Close)
+
+	d := newDiscovery(t, &SDConfig{Server: stub.Listener.Addr().String()})
+	srv := &consulService{
+		name:               "test",
+		discovery:          d,
+		logger:             d.logger,
+		rpcFailuresCount:   d.metrics.rpcFailuresCount,
+		serviceRPCDuration: d.metrics.serviceRPCDuration,
+	}
+	health := d.client.Health()
+	ch := make(chan []*targetgroup.Group, 1)
+	var lastIndex uint64
+	for _, node := range []string{"node1", "node2"} {
+		srv.watch(t.Context(), ch, health, &lastIndex)
+		require.Len(t, ch, 1)
+		groups := <-ch
+		require.Len(t, groups, 1)
+		require.Len(t, groups[0].Targets, 1)
+		require.Equal(t, node, string(groups[0].Targets[0][nodeLabel]))
+	}
+	srv.watch(t.Context(), ch, health, &lastIndex)
+	require.Equal(t, int32(3), calls.Load())
 }
 
 // Watch the test service with a specific tag and node-meta.
