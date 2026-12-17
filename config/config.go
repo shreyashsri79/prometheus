@@ -1492,6 +1492,9 @@ func (c *AlertmanagerConfig) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 func (c *AlertmanagerConfig) Validate(nameValidationScheme model.ValidationScheme) error {
+	if c == nil {
+		return errors.New("empty or null Alertmanager config section")
+	}
 	for _, rc := range c.AlertRelabelConfigs {
 		if err := rc.Validate(nameValidationScheme); err != nil {
 			return err

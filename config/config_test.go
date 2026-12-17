@@ -2964,6 +2964,27 @@ func TestBadConfigs(t *testing.T) {
 	}
 }
 
+func TestEmptyAlertmanagerConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config string
+	}{
+		{
+			name:   "null entry",
+			config: "alerting:\n  alertmanagers:\n    - null",
+		},
+		{
+			name:   "empty entry after a valid config",
+			config: "alerting:\n  alertmanagers:\n    - {}\n    -\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(tc.config, promslog.NewNopLogger())
+			require.ErrorContains(t, err, "empty or null Alertmanager config section")
+		})
+	}
+}
+
 func TestTSDBRetentionPercentageFloat(t *testing.T) {
 	c, err := LoadFile("testdata/tsdb_retention_percentage_float.good.yml", false, promslog.NewNopLogger())
 	require.NoError(t, err)
