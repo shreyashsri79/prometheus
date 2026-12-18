@@ -416,7 +416,7 @@ func (e *Endpoints) buildEndpoints(eps *apiv1.Endpoints) *targetgroup.Group {
 		containers := append(pod.Spec.Containers, pod.Spec.InitContainers...)
 		for i, c := range containers {
 			for _, cport := range c.Ports {
-				if port.Port != cport.ContainerPort {
+				if !matchesEndpointPort(port, cport) {
 					continue
 				}
 				ports := strconv.FormatUint(uint64(port.Port), 10)
@@ -426,7 +426,7 @@ func (e *Endpoints) buildEndpoints(eps *apiv1.Endpoints) *targetgroup.Group {
 				target[podContainerImageLabel] = lv(c.Image)
 				target[podContainerPortNameLabel] = lv(cport.Name)
 				target[podContainerPortNumberLabel] = lv(ports)
-				target[podContainerPortProtocolLabel] = lv(string(port.Protocol))
+				target[podContainerPortProtocolLabel] = lv(string(cport.Protocol))
 				target[podContainerIsInit] = lv(strconv.FormatBool(isInit))
 				break
 			}
@@ -472,7 +472,7 @@ func (e *Endpoints) buildEndpoints(eps *apiv1.Endpoints) *targetgroup.Group {
 			for _, cport := range c.Ports {
 				hasSeenPort := func() bool {
 					for _, eport := range pe.servicePorts {
-						if cport.ContainerPort == eport.Port {
+						if matchesEndpointPort(eport, cport) {
 							return true
 						}
 					}
@@ -501,6 +501,21 @@ func (e *Endpoints) buildEndpoints(eps *apiv1.Endpoints) *targetgroup.Group {
 	}
 
 	return tg
+}
+
+func matchesEndpointPort(port apiv1.EndpointPort, cport apiv1.ContainerPort) bool {
+	if port.Port != cport.ContainerPort {
+		return false
+	}
+
+	// Kubernetes defaults both endpoint and container port protocols to TCP.
+	if port.Protocol == "" {
+		port.Protocol = apiv1.ProtocolTCP
+	}
+	if cport.Protocol == "" {
+		cport.Protocol = apiv1.ProtocolTCP
+	}
+	return port.Protocol == cport.Protocol
 }
 
 func (e *Endpoints) resolvePodRef(ref *apiv1.ObjectReference) *apiv1.Pod {

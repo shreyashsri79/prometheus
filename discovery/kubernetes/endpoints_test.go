@@ -1110,6 +1110,59 @@ func TestEndpointsDiscoveryUpdatePod(t *testing.T) {
 	}.Run(t)
 }
 
+func TestEndpointsPortProtocol(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		endpointTCP  v1.Protocol
+		containerTCP v1.Protocol
+		includeUDP   bool
+	}{
+		{"TCP and UDP", v1.ProtocolTCP, v1.ProtocolTCP, true},
+		{"uncovered UDP", v1.ProtocolTCP, v1.ProtocolTCP, false},
+		{"empty endpoint protocol", "", v1.ProtocolTCP, false},
+		{"empty container protocol", v1.ProtocolTCP, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := makePods("default")
+			pod.Spec.Containers[0].Ports = []v1.ContainerPort{
+				{Name: "dns-udp", ContainerPort: 53, Protocol: v1.ProtocolUDP},
+				{Name: "dns-tcp", ContainerPort: 53, Protocol: tc.containerTCP},
+			}
+			e := &Endpoints{
+				podStore:     cache.NewStore(cache.MetaNamespaceKeyFunc),
+				serviceStore: cache.NewStore(cache.MetaNamespaceKeyFunc),
+			}
+			require.NoError(t, e.podStore.Add(pod))
+
+			eps := makeEndpoints(pod.Namespace)
+			eps.Subsets = eps.Subsets[:1]
+			subset := &eps.Subsets[0]
+			subset.Addresses[0].TargetRef = &v1.ObjectReference{Kind: "Pod", Namespace: pod.Namespace, Name: pod.Name}
+			subset.Ports = []v1.EndpointPort{
+				{Name: "tcp", Port: 53, Protocol: tc.endpointTCP},
+			}
+			if tc.includeUDP {
+				subset.Ports = append(subset.Ports, v1.EndpointPort{Name: "udp", Port: 53, Protocol: v1.ProtocolUDP})
+			}
+
+			targets := e.buildEndpoints(eps).Targets
+			require.Len(t, targets, 2)
+			require.Equal(t, lv("tcp"), targets[0][endpointPortNameLabel])
+			require.Equal(t, lv(string(tc.containerTCP)), targets[0][podContainerPortProtocolLabel])
+			require.Equal(t, lv("dns-tcp"), targets[0][podContainerPortNameLabel])
+			if tc.includeUDP {
+				require.Equal(t, lv("udp"), targets[1][endpointPortNameLabel])
+			} else {
+				require.NotContains(t, targets[1], model.LabelName(endpointPortNameLabel))
+			}
+			require.Equal(t, lv("UDP"), targets[1][podContainerPortProtocolLabel])
+			require.Equal(t, lv("dns-udp"), targets[1][podContainerPortNameLabel])
+		})
+	}
+}
+
 func TestEndpointsDiscoverySidecarContainer(t *testing.T) {
 	t.Parallel()
 	objs := []runtime.Object{
