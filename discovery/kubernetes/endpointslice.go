@@ -422,11 +422,7 @@ func (e *EndpointSlice) buildEndpointSlice(eps v1.EndpointSlice) *targetgroup.Gr
 		containers := append(pod.Spec.Containers, pod.Spec.InitContainers...)
 		for i, c := range containers {
 			for _, cport := range c.Ports {
-				if port.Port == nil {
-					continue
-				}
-
-				if *port.Port == cport.ContainerPort {
+				if matchesEndpointSlicePort(port, cport) {
 					ports := strconv.FormatUint(uint64(*port.Port), 10)
 					isInit := i >= len(pod.Spec.Containers)
 
@@ -468,10 +464,7 @@ func (e *EndpointSlice) buildEndpointSlice(eps v1.EndpointSlice) *targetgroup.Gr
 			for _, cport := range c.Ports {
 				hasSeenPort := func() bool {
 					for _, eport := range pe.servicePorts {
-						if eport.Port == nil {
-							continue
-						}
-						if cport.ContainerPort == *eport.Port {
+						if matchesEndpointSlicePort(eport, cport) {
 							return true
 						}
 					}
@@ -500,6 +493,22 @@ func (e *EndpointSlice) buildEndpointSlice(eps v1.EndpointSlice) *targetgroup.Gr
 	}
 
 	return tg
+}
+
+func matchesEndpointSlicePort(port v1.EndpointPort, cport apiv1.ContainerPort) bool {
+	if port.Port == nil || *port.Port != cport.ContainerPort {
+		return false
+	}
+
+	// Kubernetes defaults both endpoint and container port protocols to TCP.
+	protocol := apiv1.ProtocolTCP
+	if port.Protocol != nil && *port.Protocol != "" {
+		protocol = *port.Protocol
+	}
+	if cport.Protocol == "" {
+		cport.Protocol = apiv1.ProtocolTCP
+	}
+	return protocol == cport.Protocol
 }
 
 func (e *EndpointSlice) resolvePodRef(ref *apiv1.ObjectReference) *apiv1.Pod {

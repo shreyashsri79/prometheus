@@ -25,6 +25,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/prometheus/prometheus/discovery/targetgroup"
 )
@@ -1225,6 +1226,59 @@ func TestEndpointSliceInfIndexersCount(t *testing.T) {
 					require.Len(t, n.discoverers[0].(*EndpointSlice).endpointSliceInf.GetIndexer().GetIndexers(), mainInfIndexersCount)
 				},
 			}.Run(t)
+		})
+	}
+}
+
+func TestEndpointSlicePortProtocol(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		sliceTCP     *corev1.Protocol
+		containerTCP corev1.Protocol
+		includeUDP   bool
+	}{
+		{"TCP and UDP", protocolptr(corev1.ProtocolTCP), corev1.ProtocolTCP, true},
+		{"uncovered UDP", protocolptr(corev1.ProtocolTCP), corev1.ProtocolTCP, false},
+		{"nil slice protocol", nil, corev1.ProtocolTCP, false},
+		{"empty slice protocol", protocolptr(""), corev1.ProtocolTCP, false},
+		{"empty container protocol", protocolptr(corev1.ProtocolTCP), "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := makePods("default")
+			pod.Spec.Containers[0].Ports = []corev1.ContainerPort{
+				{Name: "dns-udp", ContainerPort: 53, Protocol: corev1.ProtocolUDP},
+				{Name: "dns-tcp", ContainerPort: 53, Protocol: tc.containerTCP},
+			}
+			e := &EndpointSlice{
+				podStore:     cache.NewStore(cache.MetaNamespaceKeyFunc),
+				serviceStore: cache.NewStore(cache.MetaNamespaceKeyFunc),
+			}
+			require.NoError(t, e.podStore.Add(pod))
+
+			eps := makeEndpointSliceV1(pod.Namespace)
+			eps.Endpoints = eps.Endpoints[:1]
+			eps.Endpoints[0].TargetRef = &corev1.ObjectReference{Kind: "Pod", Namespace: pod.Namespace, Name: pod.Name}
+			eps.Ports = []v1.EndpointPort{
+				{Name: strptr("tcp"), Port: int32ptr(53), Protocol: tc.sliceTCP},
+			}
+			if tc.includeUDP {
+				eps.Ports = append(eps.Ports, v1.EndpointPort{Name: strptr("udp"), Port: int32ptr(53), Protocol: protocolptr(corev1.ProtocolUDP)})
+			}
+
+			targets := e.buildEndpointSlice(*eps).Targets
+			require.Len(t, targets, 2)
+			require.Equal(t, lv("tcp"), targets[0][endpointSlicePortNameLabel])
+			require.Equal(t, lv(string(tc.containerTCP)), targets[0][podContainerPortProtocolLabel])
+			require.Equal(t, lv("dns-tcp"), targets[0][podContainerPortNameLabel])
+			if tc.includeUDP {
+				require.Equal(t, lv("udp"), targets[1][endpointSlicePortNameLabel])
+			} else {
+				require.NotContains(t, targets[1], model.LabelName(endpointSlicePortNameLabel))
+			}
+			require.Equal(t, lv("UDP"), targets[1][podContainerPortProtocolLabel])
+			require.Equal(t, lv("dns-udp"), targets[1][podContainerPortNameLabel])
 		})
 	}
 }
