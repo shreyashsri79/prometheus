@@ -15,6 +15,7 @@ package uyuni
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,10 +24,38 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v2"
 
 	"github.com/prometheus/prometheus/discovery"
 	"github.com/prometheus/prometheus/discovery/targetgroup"
 )
+
+func TestSDConfigServerURL(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		server string
+		valid  bool
+	}{
+		{"http://uyuni.example.com", true},
+		{"https://uyuni.example.com:8443/uyuni", true},
+		{"uyuni.example.com", false},
+		{"ftp://uyuni.example.com", false},
+		{"https:///uyuni", false},
+		{"https://:8443", false},
+	} {
+		t.Run(tc.server, func(t *testing.T) {
+			var cfg SDConfig
+			input := fmt.Sprintf("server: %q\nusername: gopher\npassword: hole\n", tc.server)
+			err := yaml.UnmarshalStrict([]byte(input), &cfg)
+			if tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, "uyuni_sd: server must be an HTTP or HTTPS URL with a host")
+			}
+		})
+	}
+}
 
 func testUpdateServices(respHandler http.HandlerFunc) ([]*targetgroup.Group, error) {
 	// Create a test server with mock HTTP handler.
