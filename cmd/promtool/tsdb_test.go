@@ -40,6 +40,21 @@ import (
 	"github.com/prometheus/prometheus/util/annotations"
 )
 
+func TestReadPrometheusLabels(t *testing.T) {
+	t.Parallel()
+
+	const input = `{"__name__":"up","instance":"localhost:9090"}
+{"instance":"localhost:9090","__name__":"up"}
+{"__name__":"up","instance":"localhost:9100"}`
+	got, err := readPrometheusLabels(strings.NewReader(input), 2)
+	require.NoError(t, err)
+	if len(got) != 2 {
+		t.Fatalf("expected two distinct series, got %v", got)
+	}
+	require.Equal(t, "localhost:9090", got[0].Get("instance"))
+	require.Equal(t, "localhost:9100", got[1].Get("instance"))
+}
+
 func TestGenerateBucket(t *testing.T) {
 	t.Parallel()
 	tcs := []struct {
