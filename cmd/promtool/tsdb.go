@@ -306,28 +306,20 @@ func readPrometheusLabels(r io.Reader, n int) ([]labels.Labels, error) {
 
 	var mets []labels.Labels
 	hashes := map[uint64]struct{}{}
-	i := 0
 
-	for scanner.Scan() && i < n {
-		r := strings.NewReplacer("\"", "", "{", "", "}", "")
-		s := r.Replace(scanner.Text())
-
-		labelChunks := strings.Split(s, ",")
-		m := make([]labels.Label, 0, len(labelChunks))
-		for _, labelChunk := range labelChunks {
-			split := strings.Split(labelChunk, ":")
-			m = append(m, labels.Label{Name: split[0], Value: split[1]})
+	for line := 1; len(mets) < n && scanner.Scan(); line++ {
+		var ml labels.Labels
+		if err := json.Unmarshal(scanner.Bytes(), &ml); err != nil {
+			return nil, fmt.Errorf("parse labels on line %d: %w", line, err)
 		}
-		ml := labels.New(m...) // This sorts by name - order of the k/v labels matters, don't assume we'll always receive them already sorted.
 		h := ml.Hash()
 		if _, ok := hashes[h]; ok {
 			continue
 		}
 		mets = append(mets, ml)
 		hashes[h] = struct{}{}
-		i++
 	}
-	return mets, nil
+	return mets, scanner.Err()
 }
 
 func listBlocks(path string, humanReadable bool) error {
