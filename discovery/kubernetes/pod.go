@@ -141,33 +141,31 @@ func NewPod(l *slog.Logger, pods cache.SharedIndexInformer, nodes, namespace, re
 		}
 	}
 
-	if p.withDeploymentMetadata && p.replicaSetInf != nil {
-		fn := func(o any) {
-			rs := o.(*appsv1.ReplicaSet)
-			rsName := namespacedName(rs.Namespace, rs.Name)
-			p.enqueuePodsForReplicaSet(rsName)
+	ownerHandler := func(enqueue func(string)) cache.ResourceEventHandlerFuncs {
+		handle := func(o any) {
+			key, err := cache.DeletionHandlingMetaNamespaceKeyFunc(o)
+			if err != nil {
+				l.Error("Error getting pod owner key", "err", err)
+				return
+			}
+			enqueue(key)
 		}
-		_, err = p.replicaSetInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(o any) { fn(o) },
-			UpdateFunc: func(_, o any) { fn(o) },
-			DeleteFunc: func(o any) { fn(o) },
-		})
+		return cache.ResourceEventHandlerFuncs{
+			AddFunc:    handle,
+			UpdateFunc: func(_, o any) { handle(o) },
+			DeleteFunc: handle,
+		}
+	}
+
+	if p.withDeploymentMetadata && p.replicaSetInf != nil {
+		_, err = p.replicaSetInf.AddEventHandler(ownerHandler(p.enqueuePodsForReplicaSet))
 		if err != nil {
 			l.Error("Error adding replicasets event handler.", "err", err)
 		}
 	}
 
 	if (p.withJobMetadata || p.withCronJobMetadata) && p.jobInf != nil {
-		fn := func(o any) {
-			job := o.(*batchv1.Job)
-			jobName := namespacedName(job.Namespace, job.Name)
-			p.enqueuePodsForJob(jobName)
-		}
-		_, err = p.jobInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(o any) { fn(o) },
-			UpdateFunc: func(_, o any) { fn(o) },
-			DeleteFunc: func(o any) { fn(o) },
-		})
+		_, err = p.jobInf.AddEventHandler(ownerHandler(p.enqueuePodsForJob))
 		if err != nil {
 			l.Error("Error adding jobs event handler.", "err", err)
 		}
