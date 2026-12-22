@@ -246,7 +246,8 @@ func TestEndpointSliceDiscoveryAdd(t *testing.T) {
 			PodIP:  "1.2.3.4",
 		},
 	}
-	n, c := makeDiscovery(RoleEndpointSlice, NamespaceDiscovery{Names: []string{"default"}}, obj)
+	node := makeNode("testnode", "2.3.4.5", "", map[string]string{"zone": "west"}, nil, nil)
+	n, c := makeDiscoveryWithMetadata(RoleEndpointSlice, NamespaceDiscovery{Names: []string{"default"}}, AttachMetadataConfig{Node: true}, obj, node)
 
 	k8sDiscoveryTest{
 		discovery: n,
@@ -267,6 +268,7 @@ func TestEndpointSliceDiscoveryAdd(t *testing.T) {
 				Endpoints: []v1.Endpoint{
 					{
 						Addresses: []string{"4.3.2.1"},
+						NodeName:  strptr("testnode"),
 						TargetRef: &corev1.ObjectReference{
 							Kind:      "Pod",
 							Name:      "testpod",
@@ -286,6 +288,7 @@ func TestEndpointSliceDiscoveryAdd(t *testing.T) {
 				Targets: []model.LabelSet{
 					{
 						"__address__": "4.3.2.1:9000",
+						"__meta_kubernetes_endpointslice_endpoint_node_name":        "testnode",
 						"__meta_kubernetes_endpointslice_address_target_kind":       "Pod",
 						"__meta_kubernetes_endpointslice_address_target_name":       "testpod",
 						"__meta_kubernetes_endpointslice_endpoint_conditions_ready": "false",
@@ -299,6 +302,9 @@ func TestEndpointSliceDiscoveryAdd(t *testing.T) {
 						"__meta_kubernetes_pod_container_port_protocol":             "TCP",
 						"__meta_kubernetes_pod_host_ip":                             "2.3.4.5",
 						"__meta_kubernetes_pod_ip":                                  "1.2.3.4",
+						"__meta_kubernetes_node_name":                               "testnode",
+						"__meta_kubernetes_node_label_zone":                         "west",
+						"__meta_kubernetes_node_labelpresent_zone":                  "true",
 						"__meta_kubernetes_pod_name":                                "testpod",
 						"__meta_kubernetes_pod_node_name":                           "testnode",
 						"__meta_kubernetes_pod_phase":                               "",
@@ -315,6 +321,9 @@ func TestEndpointSliceDiscoveryAdd(t *testing.T) {
 						"__meta_kubernetes_pod_container_port_protocol": "TCP",
 						"__meta_kubernetes_pod_host_ip":                 "2.3.4.5",
 						"__meta_kubernetes_pod_ip":                      "1.2.3.4",
+						"__meta_kubernetes_node_name":                   "testnode",
+						"__meta_kubernetes_node_label_zone":             "west",
+						"__meta_kubernetes_node_labelpresent_zone":      "true",
 						"__meta_kubernetes_pod_name":                    "testpod",
 						"__meta_kubernetes_pod_node_name":               "testnode",
 						"__meta_kubernetes_pod_phase":                   "",

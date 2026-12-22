@@ -192,7 +192,8 @@ func TestEndpointsDiscoveryAdd(t *testing.T) {
 			PodIP:  "1.2.3.4",
 		},
 	}
-	n, c := makeDiscovery(RoleEndpoint, NamespaceDiscovery{}, obj)
+	node := makeNode("testnode", "2.3.4.5", "", map[string]string{"zone": "west"}, nil, nil)
+	n, c := makeDiscoveryWithMetadata(RoleEndpoint, NamespaceDiscovery{}, AttachMetadataConfig{Node: true}, obj, node)
 
 	k8sDiscoveryTest{
 		discovery: n,
@@ -206,7 +207,8 @@ func TestEndpointsDiscoveryAdd(t *testing.T) {
 					{
 						Addresses: []v1.EndpointAddress{
 							{
-								IP: "4.3.2.1",
+								IP:       "4.3.2.1",
+								NodeName: strptr("testnode"),
 								TargetRef: &v1.ObjectReference{
 									Kind:      "Pod",
 									Name:      "testpod",
@@ -232,11 +234,15 @@ func TestEndpointsDiscoveryAdd(t *testing.T) {
 				Targets: []model.LabelSet{
 					{
 						"__address__":                                    "4.3.2.1:9000",
+						"__meta_kubernetes_endpoint_node_name":           "testnode",
 						"__meta_kubernetes_endpoint_port_name":           "testport",
 						"__meta_kubernetes_endpoint_port_protocol":       "TCP",
 						"__meta_kubernetes_endpoint_ready":               "true",
 						"__meta_kubernetes_endpoint_address_target_kind": "Pod",
 						"__meta_kubernetes_endpoint_address_target_name": "testpod",
+						"__meta_kubernetes_node_name":                    "testnode",
+						"__meta_kubernetes_node_label_zone":              "west",
+						"__meta_kubernetes_node_labelpresent_zone":       "true",
 						"__meta_kubernetes_pod_name":                     "testpod",
 						"__meta_kubernetes_pod_ip":                       "1.2.3.4",
 						"__meta_kubernetes_pod_ready":                    "unknown",
@@ -253,6 +259,9 @@ func TestEndpointsDiscoveryAdd(t *testing.T) {
 					},
 					{
 						"__address__":                                   "1.2.3.4:9001",
+						"__meta_kubernetes_node_name":                   "testnode",
+						"__meta_kubernetes_node_label_zone":             "west",
+						"__meta_kubernetes_node_labelpresent_zone":      "true",
 						"__meta_kubernetes_pod_name":                    "testpod",
 						"__meta_kubernetes_pod_ip":                      "1.2.3.4",
 						"__meta_kubernetes_pod_ready":                   "unknown",
