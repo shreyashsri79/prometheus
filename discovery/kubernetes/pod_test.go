@@ -20,11 +20,13 @@ import (
 	"testing"
 
 	"github.com/prometheus/common/model"
+	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/prometheus/prometheus/discovery/targetgroup"
 )
@@ -1166,4 +1168,48 @@ func TestPodDiscoveryWithCronJobUpdate(t *testing.T) {
 			},
 		},
 	}.Run(t)
+}
+
+// Capture the registered handler so we can deliver a deletion missed by the watch.
+type podOwnerInformer struct {
+	cache.SharedInformer
+	handler cache.ResourceEventHandler
+}
+
+func (i *podOwnerInformer) AddEventHandler(handler cache.ResourceEventHandler) (cache.ResourceEventHandlerRegistration, error) {
+	i.handler = handler
+	return nil, nil
+}
+
+func TestPodDiscoveryOwnerTombstones(t *testing.T) {
+	t.Parallel()
+
+	d, _ := makeDiscoveryWithMetadata(RolePod, NamespaceDiscovery{}, AttachMetadataConfig{
+		PodMetadataConfig: PodMetadataConfig{Deployment: true, CronJob: true},
+	})
+	pods := d.newIndexedPodsInformer(&cache.ListWatch{})
+	replicaSets, jobs := &podOwnerInformer{}, &podOwnerInformer{}
+	p := NewPod(d.logger, pods, nil, nil, replicaSets, jobs, true, false, true, d.metrics.eventCount)
+	defer p.queue.ShutDown()
+
+	for _, tc := range []struct {
+		name     string
+		informer *podOwnerInformer
+		pod      *v1.Pod
+		key      string
+	}{
+		{"ReplicaSet", replicaSets, makeReplicaSetOwnedPod("web", "frontend", "rs123"), "web/frontend"},
+		{"Job", jobs, makeJobOwnedPod("batch", "backup", "job123"), "batch/backup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, pods.GetStore().Add(tc.pod))
+			require.NotPanics(t, func() {
+				tc.informer.handler.OnDelete(cache.DeletedFinalStateUnknown{Key: tc.key})
+			})
+			require.Equal(t, 1, p.queue.Len())
+			key, _ := p.queue.Get()
+			defer p.queue.Done(key)
+			require.Equal(t, namespacedName(tc.pod.Namespace, tc.pod.Name), key)
+		})
+	}
 }
